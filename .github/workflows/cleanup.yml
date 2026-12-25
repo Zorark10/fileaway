@@ -30,15 +30,18 @@ jobs:
 
           for attempt in 1 2 3; do
             body_file="$(mktemp)"
-            status="$(
+            result="$(
               curl --silent --show-error \
                 --max-time 180 \
                 --output "$body_file" \
-                --write-out "%{http_code}" \
+                --write-out "%{http_code}:%header{retry-after}" \
                 -X POST \
                 -H "X-Cleanup-Secret: ${CLEANUP_SECRET}" \
                 "${CLEANUP_URL}"
-            )" || status="000"
+            )" || result="000:"
+            status="${result%%:*}"
+            retry_after="${result#*:}"
+            delay=$((attempt * 20))
 
             response="$(head -c 2000 "$body_file")"
             rm -f "$body_file"
@@ -64,6 +67,23 @@ jobs:
                 echo "::error::Cleanup endpoint was not found. Check CLEANUP_URL includes /internal/cleanup."
                 exit 1
                 ;;
+              429)
+                echo "::warning::Cleanup service rate limited the request (HTTP 429)."
+                if [ "$attempt" -eq 3 ]; then break; fi
+                delay=$((attempt * 60))
+                if [[ "$retry_after" =~ ^[0-9]{1,9}$ ]]; then
+                  delay=$((10#$retry_after))
+                elif [ -n "$retry_after" ]; then
+                  if until_time=$(date -u -d "$retry_after" +%s 2>/dev/null); then
+                    delay=$((until_time - $(date -u +%s)))
+                  fi
+                fi
+                if [ "$delay" -gt 150 ]; then
+                  echo "::error::Rate limit exceeds the retry window. Deferring to the next scheduled run."
+                  exit 1
+                fi
+                if [ "$delay" -lt 20 ]; then delay=20; fi
+                ;;
               500)
                 echo "::warning::Cleanup completed with failures; retrying in case B2 or the database was transiently unavailable."
                 ;;
@@ -80,7 +100,6 @@ jobs:
             esac
 
             if [ "$attempt" -lt 3 ]; then
-              delay=$((attempt * 20))
               echo "Retrying in ${delay}s..."
               sleep "$delay"
             fi

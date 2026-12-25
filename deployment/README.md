@@ -195,9 +195,11 @@ limits.
 The API removes expired metadata and B2 objects at startup and hourly while it
 is awake. A GitHub Actions workflow also calls the protected cleanup endpoint
 every 6 hours, which wakes the free Render instance and keeps Supabase active.
-The workflow retries transient network errors, `5xx` responses, and cold starts
-three times. Wrong secrets and missing endpoints fail immediately with a clear
-message.
+The workflow makes up to three attempts for network errors, cold starts,
+HTTP 500/502/503/504 and rate limits (429). For 429 it waits 60 then 120 seconds
+unless the service supplies a Retry-After delay. It waits at least 20 seconds
+and fails without retrying if asked to wait over 150 seconds. Wrong secrets
+and missing endpoints fail immediately.
 
 1. In GitHub, open **Settings > Secrets and variables > Actions**.
 2. Add `CLEANUP_URL` as `https://<service-name>.onrender.com/internal/cleanup`.
