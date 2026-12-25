@@ -30,11 +30,14 @@ jobs:
 
           for attempt in 1 2 3; do
             body_file="$(mktemp)"
+            # Keep request diagnostics separate from the status and Retry-After.
+            metrics='time=%{time_total}s server=%header{server} origin=%header{x-render-origin-server}'
+            metrics+=' render_id=%header{rndr-id} cf_ray=%header{cf-ray} retry_after=%header{retry-after}'
             result="$(
               curl --silent --show-error \
                 --max-time 180 \
                 --output "$body_file" \
-                --write-out "%{http_code}:%header{retry-after}" \
+                --write-out "%{http_code}:%header{retry-after}%{stderr}$metrics\n" \
                 -X POST \
                 -H "X-Cleanup-Secret: ${CLEANUP_SECRET}" \
                 "${CLEANUP_URL}"
