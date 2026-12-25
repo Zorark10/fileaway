@@ -28,6 +28,11 @@ jobs:
             exit 1
           fi
 
+          health_url="${CLEANUP_URL%/internal/cleanup}/health"
+          curl --silent --show-error --max-time 180 --output /dev/null \
+            --write-out 'Health HTTP %{http_code} time=%{time_total}s origin=%header{x-render-origin-server} render_id=%header{rndr-id}\n' \
+            "$health_url" || true
+
           for attempt in 1 2 3; do
             body_file="$(mktemp)"
             # Keep request diagnostics separate from the status and Retry-After.
