@@ -9,104 +9,31 @@ concurrency:
   group: fileaway-cleanup
   cancel-in-progress: false
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   cleanup:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Trigger cleanup endpoint
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements.txt
+      - name: Clean expired files and orphaned uploads
         env:
-          CLEANUP_URL: ${{ secrets.CLEANUP_URL }}
-          CLEANUP_SECRET: ${{ secrets.CLEANUP_SECRET }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "$CLEANUP_URL" ] || [ -z "$CLEANUP_SECRET" ]; then
-            echo "::error::CLEANUP_URL and CLEANUP_SECRET repository secrets are required."
-            exit 1
-          fi
-
-          for attempt in 1 2 3; do
-            body_file="$(mktemp)"
-            # Keep request diagnostics separate from the status and Retry-After.
-            metrics='time=%{time_total}s server=%header{server} origin=%header{x-render-origin-server}'
-            metrics+=' render_id=%header{rndr-id} cf_ray=%header{cf-ray} retry_after=%header{retry-after}'
-            result="$(
-              curl --silent --show-error \
-                --max-time 180 \
-                --output "$body_file" \
-                --write-out "%{http_code}:%header{retry-after}%{stderr}$metrics\n" \
-                -X POST \
-                -H "X-Cleanup-Secret: ${CLEANUP_SECRET}" \
-                "${CLEANUP_URL}"
-            )" || result="000:"
-            status="${result%%:*}"
-            retry_after="${result#*:}"
-            delay=$((attempt * 20))
-
-            response="$(head -c 2000 "$body_file")"
-            rm -f "$body_file"
-
-            echo "Attempt ${attempt}: HTTP ${status}"
-            if [ -n "$response" ]; then
-              echo "$response"
-            fi
-
-            case "$status" in
-              200|201)
-                exit 0
-                ;;
-              409)
-                echo "::notice::Cleanup is already running; treating this run as successful."
-                exit 0
-                ;;
-              401)
-                echo "::error::Cleanup secret was rejected. Update the CLEANUP_SECRET repository secret."
-                exit 1
-                ;;
-              404)
-                echo "::error::Cleanup endpoint was not found. Check CLEANUP_URL includes /internal/cleanup."
-                exit 1
-                ;;
-              429)
-                echo "::warning::Cleanup service rate limited the request (HTTP 429)."
-                if [ "$attempt" -eq 3 ]; then break; fi
-                delay=$((attempt * 60))
-                if [[ "$retry_after" =~ ^[0-9]{1,9}$ ]]; then
-                  delay=$((10#$retry_after))
-                elif [ -n "$retry_after" ]; then
-                  if until_time=$(date -u -d "$retry_after" +%s 2>/dev/null); then
-                    delay=$((until_time - $(date -u +%s)))
-                  fi
-                fi
-                if [ "$delay" -gt 150 ]; then
-                  echo "::error::Rate limit exceeds the retry window. Deferring to the next scheduled run."
-                  exit 1
-                fi
-                if [ "$delay" -lt 20 ]; then delay=20; fi
-                ;;
-              500)
-                echo "::warning::Cleanup completed with failures; retrying in case B2 or the database was transiently unavailable."
-                ;;
-              502|503|504)
-                echo "::warning::Cleanup service is unavailable or waking up; retrying."
-                ;;
-              000)
-                echo "::warning::Could not reach the cleanup service; retrying."
-                ;;
-              *)
-                echo "::error::Unexpected cleanup response (HTTP ${status}). Check CLEANUP_URL, the secret, and Render logs."
-                exit 1
-                ;;
-            esac
-
-            if [ "$attempt" -lt 3 ]; then
-              echo "Retrying in ${delay}s..."
-              sleep "$delay"
-            fi
-          done
-
-          echo "::error::Cleanup failed after 3 attempts. Check the Render logs and the response above."
-          exit 1
+          STORAGE_BACKEND: b2
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
+          B2_REGION: ${{ secrets.B2_REGION }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          B2_UPLOAD_PREFIX: ${{ secrets.B2_UPLOAD_PREFIX }}
+          ORPHAN_GRACE_SECONDS: ${{ secrets.ORPHAN_GRACE_SECONDS }}
+        run: python -m app.cleanup_job

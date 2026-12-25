@@ -192,23 +192,22 @@ limits.
 
 ## 5. Schedule cleanup on GitHub Actions
 
-The API removes expired metadata and B2 objects at startup and hourly while it
-is awake. A GitHub Actions workflow also calls the protected cleanup endpoint
-every 6 hours, which wakes the free Render instance and keeps Supabase active.
-The workflow makes up to three attempts for network errors, cold starts,
-HTTP 500/502/503/504 and rate limits (429). For 429 it waits 60 then 120 seconds
-unless the service supplies a Retry-After delay. It waits at least 20 seconds
-and fails without retrying if asked to wait over 150 seconds. Wrong secrets
-and missing endpoints fail immediately.
+The API runs cleanup at startup and hourly while awake. Every six hours
+GitHub Actions runs the same code directly against PostgreSQL and B2.
+A PostgreSQL advisory lock prevents overlapping cleanup across workers.
 
-1. In GitHub, open **Settings > Secrets and variables > Actions**.
-2. Add `CLEANUP_URL` as `https://<service-name>.onrender.com/internal/cleanup`.
-3. Add `CLEANUP_SECRET` with the value Render generated for `CLEANUP_SECRET`.
-4. Enable Actions if the repository has them disabled.
+Before enabling the workflow, configure these GitHub Actions secrets using
+the same production values as Render. Check that the database, bucket and
+object prefix belong to the same deployment. Pairing an empty database
+with a live bucket could cause valid files to be treated as orphans.
 
-The workflow is `.github/workflows/cleanup.yml`. You can run it manually from the
-Actions tab. GitHub's scheduled workflows can be delayed; the in-process hourly
-job covers most normal operation.
+- DATABASE_URL (Supabase session pooler, TLS required)
+- B2_ENDPOINT_URL, B2_REGION, B2_BUCKET, B2_KEY_ID, B2_APP_KEY
+- B2_UPLOAD_PREFIX and ORPHAN_GRACE_SECONDS (explicitly set both)
+
+The job needs no upload signing key or API cleanup secret. Dispatch it
+manually on main to verify the scheduled job. The protected HTTP endpoint
+remains available for manual checks.
 
 Manual check:
 

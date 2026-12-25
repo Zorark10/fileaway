@@ -737,9 +737,19 @@ def run_cleanup() -> dict[str, int | bool | str]:
         return {"busy": True, "expired_removed": 0, "orphans_removed": 0}
 
     db = SessionLocal()
+    lock_db = None
     expired = CleanupResult(removed=0, failed=0)
     orphans_removed = 0
     try:
+        # A separate transaction holds the lock across per-file commits.
+        # PostgreSQL releases it on rollback, including a disconnected runner.
+        if db.get_bind().dialect.name == "postgresql":
+            lock_db = SessionLocal()
+            if not lock_db.scalar(text(
+                "SELECT pg_try_advisory_xact_lock(hashtext('fileaway.cleanup'))"
+            )):
+                return {"busy": True, "expired_removed": 0, "orphans_removed": 0}
+
         storage = get_storage() if settings.storage_backend == "b2" else None
         expired = cleanup_expired_files(db, storage)
         if storage is not None:
@@ -765,8 +775,14 @@ def run_cleanup() -> dict[str, int | bool | str]:
             "failure": str(exc)[:500],
         }
     finally:
-        db.close()
-        _CLEANUP_LOCK.release()
+        try:
+            db.close()
+        finally:
+            try:
+                if lock_db is not None:
+                    lock_db.close()
+            finally:
+                _CLEANUP_LOCK.release()
 
 
 @app.post("/internal/cleanup", include_in_schema=False)

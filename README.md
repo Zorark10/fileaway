@@ -221,7 +221,7 @@ The short version:
    through the B2 Native API.
 3. Deploy the API on Render with `render.yaml` and the B2/Supabase secrets.
 4. Deploy `frontend/` on Vercel with `VITE_API_BASE_URL`.
-5. Add the `CLEANUP_URL` and `CLEANUP_SECRET` GitHub Actions secrets.
+5. Configure the GitHub Actions database and storage secrets in [the deployment guide](deployment/README.md#5-schedule-cleanup-on-github-actions).
 
 ## Security and limitations
 
