@@ -4,14 +4,14 @@
 
 FileAway lets someone upload a file, get a random share link, and send it to a
 recipient without an account. Links expire after 24 hours. Production runs on a
-$0 stack: Vercel Hobby for the frontend, Render Free for the API, Supabase Free
+$0 stack: Vercel Hobby for the frontend and API, Supabase Free
 PostgreSQL for metadata, and Backblaze B2 for files.
 
 ## Features
 
 - Upload files up to 100 MB through a responsive React interface.
 - Direct browser-to-B2 uploads with progress, so file bodies do not pass through
-  the free Render instance.
+  the API function.
 - Random share tokens and no public file listing.
 - Immediate `410` rejection for expired links.
 - Automatic cleanup of expired metadata and every version of their B2 objects.
@@ -28,7 +28,7 @@ PostgreSQL for metadata, and Backblaze B2 for files.
 | Local database | SQLite |
 | Production database | Supabase Free PostgreSQL |
 | Production storage | Backblaze B2 (S3-compatible) |
-| Scheduled work | APScheduler plus GitHub Actions |
+| Scheduled work | GitHub Actions in production; APScheduler locally |
 
 ## How uploads work
 
@@ -210,7 +210,7 @@ The B2 tests use an in-memory fake, so they do not need cloud credentials.
 
 ## Deployment
 
-See [deployment/README.md](deployment/README.md) for the full Vercel + Render +
+See [deployment/README.md](deployment/README.md) for the full Vercel +
 Supabase + Backblaze B2 setup, CORS configuration, GitHub cleanup workflow, and
 free-tier limitations.
 
@@ -219,8 +219,10 @@ The short version:
 1. Create a Supabase project and use its session pooler URL.
 2. Create a private B2 bucket and run `fix_b2_cors.py` to add the Vercel origin
    through the B2 Native API.
-3. Deploy the API on Render with `render.yaml` and the B2/Supabase secrets.
-4. Deploy `frontend/` on Vercel with `VITE_API_BASE_URL`.
+3. Deploy the FastAPI app on Vercel from the repository root with the B2/Supabase
+   settings and `PUBLIC_BASE_URL=https://fileaway-api.vercel.app`.
+4. Deploy `frontend/` as a separate Vercel project with
+   `VITE_API_BASE_URL=https://fileaway-api.vercel.app`.
 5. Configure the GitHub Actions database and storage secrets in [the deployment guide](deployment/README.md#5-schedule-cleanup-on-github-actions).
 
 ## Security and limitations
@@ -231,8 +233,8 @@ The short version:
   Add rate limiting or a CAPTCHA before promoting a public instance widely.
 - Expired links are rejected immediately, but physical B2 deletion depends on
   the cleanup job.
-- Free services can sleep, pause, change their allowances, or lose data. There
-  are no backups on the free Supabase plan; export metadata separately if it
-  matters.
+- Vercel Functions can scale to zero, and Supabase Free can pause after extended
+  inactivity. Free allowances can change. Export Supabase metadata separately
+  if it matters; the free plan does not include backups.
 - Existing local uploads are not migrated to B2 automatically.
 - Run a production deployment with HTTPS and exact CORS origins.
