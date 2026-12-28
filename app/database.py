@@ -1,5 +1,8 @@
+import os
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
 
@@ -9,6 +12,12 @@ IS_SQLITE = DATABASE_URL.startswith("sqlite")
 if IS_SQLITE:
     engine_kwargs = {
         "connect_args": {"check_same_thread": False, "timeout": 30},
+    }
+elif os.getenv("VERCEL"):
+    # Function instances are short lived; avoid holding idle pooler connections.
+    engine_kwargs = {
+        "poolclass": NullPool,
+        "connect_args": {"connect_timeout": 10},
     }
 else:
     engine_kwargs = {

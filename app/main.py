@@ -1,5 +1,6 @@
 import hmac
 import logging
+import os
 import secrets
 import threading
 import uuid
@@ -229,8 +230,11 @@ async def lifespan(app: FastAPI):
             "Expiry cleanup will only run while this process is awake."
         )
 
-    run_cleanup()
-    scheduler.start()
+    # Functions can start on every request and do not provide a durable worker.
+    # The scheduled GitHub Actions job handles production cleanup on Vercel.
+    if not os.getenv("VERCEL"):
+        run_cleanup()
+        scheduler.start()
     logger.info(
         "FileAway started; storage=%s uploads=%s cleanup_interval_hours=%s",
         settings.storage_backend,
@@ -241,7 +245,8 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        scheduler.shutdown(wait=False)
+        if scheduler.running:
+            scheduler.shutdown(wait=False)
 
 
 app = FastAPI(title="FileAway API", lifespan=lifespan)

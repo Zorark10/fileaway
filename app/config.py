@@ -1,4 +1,5 @@
 import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +21,8 @@ SUPPORTED_STORAGE_BACKENDS = ("local", "b2")
 def _upload_dir() -> Path:
     raw_value = os.getenv("UPLOAD_DIR")
     if not raw_value:
+        if os.getenv("VERCEL"):
+            return Path(tempfile.gettempdir()) / "fileaway-uploads"
         return (BASE_DIR / "uploads").resolve()
 
     path = Path(raw_value).expanduser()
